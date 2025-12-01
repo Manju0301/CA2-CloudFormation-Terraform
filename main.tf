@@ -1,46 +1,47 @@
-# Define the AWS provider and backend (e.g., S3 for state storage)
-terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
+resource "aws_security_group" "instance_sg" {
+  name        = "CA2-SG"
+  description = "Allow inbound SSH"
+  vpc_id      = var.vpc_id
+
+  ingress {
+    description = "SSH access"
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "CA2-SG-terra"
   }
 }
 
-provider "aws" {
-  region = "us-east-1"
-}
-
-# 1. Network Module (Creates VPC, Subnet)
-module "network" {
-  source = "../../modules/network"
-  # ... other variables
-  az_name = var.az_name # <-- PASS THE AZ
-
-  # Variables are optional here, defaults are used if not provided
-  vpc_cidr          = var.vpc_cidr
-  public_subnet_cidr = var.public_subnet_cidr
-}
-
-# 2. Compute Module (Creates EC2, SG)
-module "compute" {
-  source = "../../modules/compute"
-
-  # Data flow: outputs from network module become inputs for compute module
-  vpc_id           = module.network.vpc_id
-  public_subnet_id = module.network.public_subnet_id
-
-  # Variables defined in this root module's variables.tf
-  key_name      = var.key_name
+resource "aws_instance" "simple_instance" {
+  ami           = data.aws_ami.latest_amazon_linux.id
   instance_type = var.instance_type
+  key_name      = var.key_name
+  subnet_id     = var.public_subnet_id
+  vpc_security_group_ids = [aws_security_group.instance_sg.id]
+
+  tags = {
+    Name = "CA2-EC2-terra"
+  }
 }
 
-# 3. Storage Module (Creates S3)
-module "storage" {
-  source = "../../modules/storage"
+# Data source to fetch the latest Amazon Linux 2 AMI
+data "aws_ami" "latest_amazon_linux" {
+  most_recent = true
+  owners = ["amazon"]
 
-  # Environment-specific bucket name
-  bucket_name      = "${var.environment_name}-modular-app-storage-${var.aws_region}"
-  environment_name = var.environment_name
+  filter {
+    name   = "name"
+    values = ["amzn2-ami-hvm-*-x86_64-gp2"]
+  }
 }
